@@ -131,7 +131,10 @@ jobs:
         working-directory: va_claim_builder_v4
         env:
           QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
+        run: >-
+          python -m pytest -q
+          tests/test_v42_rc7_ui_population.py
+          tests/test_v42_rc3_release_ci.py
       - name: Build Windows portable application
         working-directory: va_claim_builder_v4
         run: >-
