@@ -6,13 +6,14 @@ from core.claims import ClaimManager
 from core.dbq import DBQManager,DBQPreparationService,DBQ_STATUSES,get_template,list_templates
 from core.documents import DocumentManager
 from core.evidence import EvidenceManager
+from core.intake import ClaimFieldValueManager
 from core.projects import AppPaths
 from core.settings import SettingsManager
 from core.timeline import TimelineManager
 from workers import DBQPreparationWorker
 class DBQPage(QWidget):
  def __init__(self,project,parent=None):
-  super().__init__(parent);self.project=project;self.manager=DBQManager(project);self.claims=ClaimManager(project);self.evidence=EvidenceManager(project);self.timeline=TimelineManager(project);self.documents=DocumentManager(project);self.current_id=None;self.field_widgets={};self.thread=None;self.worker=None
+  super().__init__(parent);self.project=project;self.manager=DBQManager(project);self.claims=ClaimManager(project);self.evidence=EvidenceManager(project);self.timeline=TimelineManager(project);self.documents=DocumentManager(project);self.field_values=ClaimFieldValueManager(project);self.current_id=None;self.field_widgets={};self.thread=None;self.worker=None
   heading=QLabel("DBQ Assistant");heading.setStyleSheet("font-size:22px;font-weight:600;");notice=QLabel("Preparation and review aid only — not an official VA DBQ and not a replacement for an examination or provider-completed DBQ. AI suggestions require verification.");notice.setWordWrap(True)
   self.search=QLineEdit();self.search.setPlaceholderText("Search DBQs…");self.claim_filter=QComboBox();self.template_filter=QComboBox();self.template_filter.addItem("All DBQ types","");self.status_filter=QComboBox();self.status_filter.addItem("All statuses","");[self.status_filter.addItem(x.title(),x) for x in DBQ_STATUSES];refresh=QPushButton("Refresh");refresh.clicked.connect(self.refresh)
   self.search.textChanged.connect(self.refresh);self.claim_filter.currentIndexChanged.connect(self.refresh);self.template_filter.currentIndexChanged.connect(self.refresh);self.status_filter.currentIndexChanged.connect(self.refresh);filters=QHBoxLayout();[filters.addWidget(x) for x in (self.search,self.claim_filter,self.template_filter,self.status_filter,refresh)]
@@ -23,7 +24,8 @@ class DBQPage(QWidget):
   self.evidence_sources=QListWidget();self.timeline_sources=QListWidget();self.document_sources=QListWidget();sources=QSplitter();[sources.addWidget(w) for w in (self.evidence_sources,self.timeline_sources,self.document_sources)];self.generate=QPushButton("Generate AI Suggestions");self.generate.clicked.connect(self._generate);self.cancel=QPushButton("Cancel Generation");self.cancel.clicked.connect(self._cancel);self.cancel.setEnabled(False);self.progress=QProgressBar();self.generation_state=QLabel("Save a DBQ and select sources before generation.");gr=QHBoxLayout();[gr.addWidget(x) for x in (self.generate,self.cancel,self.progress)]
   self.suggestions=QTableWidget(0,7);self.suggestions.setHorizontalHeaderLabels(["Field","Class","Suggestion","Confidence","Sources","Missing / Conflict","Decision"]);self.suggestions.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows);accept=QPushButton("Accept Suggestion");accept.clicked.connect(lambda:self._decide(True));reject=QPushButton("Reject Suggestion");reject.clicked.connect(lambda:self._decide(False));sr=QHBoxLayout();sr.addWidget(accept);sr.addWidget(reject);sr.addStretch();source_tab=QWidget();sl=QVBoxLayout(source_tab);sl.addWidget(QLabel("Evidence | Confirmed Timeline Events | Documents (checked sources are traceable)"));sl.addWidget(sources);sl.addLayout(gr);sl.addWidget(self.generation_state);sl.addWidget(self.suggestions);sl.addLayout(sr)
   self.completeness=QTextEdit();self.completeness.setReadOnly(True);self.revisions=QTableWidget(0,3);self.revisions.setHorizontalHeaderLabels(["Revision","Created","Source"]);self.revisions.setSelectionMode(QTableWidget.SelectionMode.ExtendedSelection);self.revisions.itemSelectionChanged.connect(self._compare);self.compare=QTextEdit();self.compare.setReadOnly(True);review=QWidget();rl=QVBoxLayout(review);rl.addWidget(QLabel("Completeness is informational and does not guarantee a rating or favorable decision."));rl.addWidget(self.completeness);rl.addWidget(self.revisions);rl.addWidget(self.compare)
-  self.tabs=QTabWidget();self.tabs.addTab(editor,"DBQ Editor");self.tabs.addTab(source_tab,"Sources & Suggestions");self.tabs.addTab(review,"Completeness & Revisions");lay=QVBoxLayout(self);lay.addWidget(heading);lay.addWidget(notice);lay.addWidget(self.tabs);self._options();self.refresh()
+  self.pending_context=QLabel("Extracted data available: select a claim.");self.load_pending=QPushButton("Load Record-Supported Fields");self.load_pending.clicked.connect(self.load_pending_values);context=QHBoxLayout();context.addWidget(self.pending_context);context.addWidget(self.load_pending);context.addStretch()
+  self.tabs=QTabWidget();self.tabs.addTab(editor,"DBQ Editor");self.tabs.addTab(source_tab,"Sources & Suggestions");self.tabs.addTab(review,"Completeness & Revisions");lay=QVBoxLayout(self);lay.addWidget(heading);lay.addWidget(notice);lay.addLayout(context);lay.addWidget(self.tabs);self._options();self.refresh()
  def _options(self):
   self.claim.clear();self.claim_filter.clear();self.claim_filter.addItem("All claims","")
   for c in self.claims.list_claims():self.claim.addItem(c.condition_name,c.claim_id);self.claim_filter.addItem(c.condition_name,c.claim_id)
@@ -59,6 +61,25 @@ class DBQPage(QWidget):
   x=self.manager.get(str(self.table.item(r,0).data(Qt.ItemDataRole.UserRole)));self.current_id=x.dbq_id;self.title.setText(x.title);self.claim.setCurrentIndex(max(0,self.claim.findData(x.claim_id)));self.template.setCurrentIndex(max(0,self.template.findData(x.template_id)));self.status.setCurrentText(x.status);self.condition.setText(x.condition);self.exam_date.setText(x.exam_date);self.examiner.setText(x.examiner_name);self.credentials.setText(x.examiner_credentials);self.specialty.setText(x.specialty)
   for k,w in self.field_widgets.items():w.setPlainText(x.fields.get(k,""))
   self._checks(x.evidence_ids,x.timeline_event_ids,x.document_ids);self._panels()
+  self._update_pending_context()
+ def _update_pending_context(self):
+  claim_id=self.claim.currentData();count=len(self.field_values.pending(str(claim_id))) if claim_id else 0
+  self.pending_context.setText(f"Extracted data available: {count} field(s). Examiner-only findings are never populated.")
+  self.load_pending.setEnabled(bool(claim_id and count))
+ def load_pending_values(self):
+  claim_id=self.claim.currentData()
+  if not claim_id:return {"accepted":0,"conflicts":0,"skipped":0}
+  result=self.field_values.accept_non_conflicting(str(claim_id))
+  mapping={"symptoms":("claimant_reported_symptoms","symptoms"),"current_diagnosis":("diagnosis","diagnoses"),"description":("medical_history",),"treatment_history":("treatment_history","treatment"),"medications":("medications",),"imaging":("diagnostic_testing","testing_imaging"),"laboratory_testing":("diagnostic_testing","testing_imaging"),"functional_impact":("functional_impact",),"occupational_impact":("occupational_impact",),"onset":("medical_history",)}
+  for source,targets in mapping.items():
+   value=self.field_values.best(str(claim_id),source)
+   if not value or value.value_state not in {"accepted","confirmed"}:continue
+   for target in targets:
+    widget=self.field_widgets.get(target)
+    if widget is not None and not widget.isReadOnly() and not widget.toPlainText().strip():widget.setPlainText(value.value_text);break
+  diagnosis=self.field_values.best(str(claim_id),"current_diagnosis")
+  if diagnosis and not self.condition.text().strip():self.condition.setText(diagnosis.value_text.split(";")[0])
+  self._update_pending_context();self.tabs.setCurrentIndex(0);return result
  def _checks(self,e,t,d):
   for w,vals in ((self.evidence_sources,e),(self.timeline_sources,t),(self.document_sources,d)):
    for i in range(w.count()):w.item(i).setCheckState(Qt.CheckState.Checked if w.item(i).data(Qt.ItemDataRole.UserRole) in vals else Qt.CheckState.Unchecked)

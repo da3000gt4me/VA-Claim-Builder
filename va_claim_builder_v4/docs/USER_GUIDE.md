@@ -1,5 +1,18 @@
 
-# User Guide — Version 4.2.0 RC6
+# User Guide — Version 4.2.0 RC7
+
+## Navigation and workflow
+
+Use the grouped left navigation to choose a workspace. Use the top workflow task
+bar for document processing, extraction/population, review, refresh, validation,
+submission generation, and cancellation. The Dashboard and Workflow Status
+panel show clickable pending and failure counts.
+
+Claim fields distinguish confirmed user values, accepted extracted values,
+pending suggestions, conflicts, and low confidence with text labels and source
+details. The display priority is confirmed user value, then accepted extracted
+value, then a visible pending suggestion. Acceptance propagates context and
+marks dependent analyses stale; it does not guarantee an outcome.
 
 ## RC6 OCR review and structured import
 

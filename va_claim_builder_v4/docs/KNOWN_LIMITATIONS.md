@@ -1,6 +1,14 @@
 
 # Known Limitations
 
+## RC7
+
+Local extraction is intentionally conservative and pending values still require
+review. Automatic processing does not invent examiner-only findings or provider
+opinions. Some highly structured or poor-quality records need OCR correction or
+manual claim matching. Accepted field changes mark downstream analyses stale;
+the user chooses when to rerun potentially expensive analysis.
+
 ## RC6 OCR limitations
 
 Tesseract is an explicit installed-engine requirement rather than embedded in

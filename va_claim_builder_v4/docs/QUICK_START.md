@@ -1,6 +1,21 @@
 
 # Quick Start
 
+## RC7 workflow
+
+Create or open a project. The Dashboard opens first. Use **Import Documents**;
+automatic processing is enabled by default. The left navigation selects a
+workspace while the top task bar runs major workflow actions.
+
+When extraction finishes, open Claims. Pending values are displayed in the
+actual form with state, confidence, conflict, and source information. Choose
+**Load Pending Data Into Current Form**, preview the changes, and accept only
+the fields you want. Confirmed user text is protected. Timeline, Nexus, Buddy
+and Witness, and DBQ pages expose their relevant pending context directly.
+
+Resize, maximize, or restore the window normally. If saved layout is unusable,
+choose **View > Reset Window Layout**.
+
 ## RC6 document processing
 
 Import documents, open **OCR & Text Extraction**, check documents, and choose

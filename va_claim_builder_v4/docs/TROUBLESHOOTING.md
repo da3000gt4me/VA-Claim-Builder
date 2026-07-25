@@ -1,6 +1,19 @@
 
 # Troubleshooting
 
+## Window opens too large, too small, or off screen
+
+Choose **View > Reset Window Layout**. RC7 validates restored geometry against
+the connected screens and falls back to a usable centered window. The left
+navigation can be resized or collapsed.
+
+## Extracted information is not in a form
+
+Confirm processing completed in the Workflow Status panel. Open the relevant
+claim and inspect its Pending Data & Sources tab. Choose **Load Pending Data Into
+Current Form**. Conflicts and confirmed user fields are skipped until explicitly
+resolved. Rejected suggestions remain rejected after reopen.
+
 ## Scanned page has no text
 
 Inspect the page failure reason. Install Tesseract if missing. For rotated/faint

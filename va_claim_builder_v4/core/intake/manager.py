@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from core.projects import ProjectInfo
+from .field_values import CLAIM_FIELD_VALUE_SCHEMA
 
 
 def _now():
@@ -98,7 +99,7 @@ class IntakeManager:
     def __init__(self, project: ProjectInfo):
         self.project = project
         with self._connect() as connection:
-            connection.executescript(INTAKE_SCHEMA)
+            connection.executescript(INTAKE_SCHEMA + CLAIM_FIELD_VALUE_SCHEMA)
 
     def _connect(self):
         connection = sqlite3.connect(self.project.database_path)
@@ -236,6 +237,26 @@ class IntakeManager:
                     **proposed_values,
                 )
             claim_id = claim.claim_id
+            from .field_values import ClaimFieldValueManager
+            values = ClaimFieldValueManager(self.project)
+            for field_name, payload_name in (
+                ("condition_name", "proposed_condition_name"),
+                ("secondary_to", "secondary_to"),
+                ("description", "description"),
+                ("service_event", "service_event"),
+                ("claim_type", "possible_claim_type"),
+            ):
+                value = str(suggestion.payload.get(payload_name) or "").strip()
+                if value:
+                    item = values.add_pending(
+                        claim_id, field_name, value,
+                        document_id=suggestion.document_id,
+                        source_page=suggestion.payload.get("source_page"),
+                        confidence=suggestion.confidence,
+                        extraction_method=suggestion.extraction_method,
+                    )
+                    if item:
+                        values.decide(item.value_id, "accepted")
         with self._connect() as connection:
             if not connection.execute(
                 "UPDATE intake_suggestions SET status=?,claim_id=?,updated_at=? WHERE suggestion_id=?",

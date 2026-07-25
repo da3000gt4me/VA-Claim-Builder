@@ -33,8 +33,12 @@ class StatementsPage(QWidget):
         accept = QPushButton("Accept Imported Statement"); accept.clicked.connect(lambda: self._decide("accepted"))
         reject = QPushButton("Reject Extraction"); reject.clicked.connect(lambda: self._decide("rejected"))
         refresh = QPushButton("Refresh"); refresh.clicked.connect(self.refresh)
+        self.pending_context = QLabel()
+        load = QPushButton("Load Pending Statement")
+        load.clicked.connect(self.load_pending_values)
         actions = QHBoxLayout()
-        for button in (accept, reject, refresh): actions.addWidget(button)
+        actions.addWidget(self.pending_context)
+        for button in (load, accept, reject, refresh): actions.addWidget(button)
         actions.addStretch()
         layout = QVBoxLayout(self)
         layout.addWidget(heading); layout.addWidget(notice); layout.addLayout(actions); layout.addWidget(splitter, 1)
@@ -56,6 +60,16 @@ class StatementsPage(QWidget):
                 item.setData(Qt.ItemDataRole.UserRole + 1, json.dumps(fields, indent=2))
                 self.table.setItem(row, column, item)
         self.table.resizeColumnsToContents()
+        pending = sum(statement["status"] == "pending" for statement in rows)
+        self.pending_context.setText(f"Extracted data available: {pending} statement(s)")
+
+    def load_pending_values(self):
+        for row in range(self.table.rowCount()):
+            if self.table.item(row, 3).text() == "pending":
+                self.table.selectRow(row)
+                self._show()
+                return {"accepted": 0, "conflicts": 0, "skipped": 0}
+        return {"accepted": 0, "conflicts": 0, "skipped": 0}
 
     def _show(self):
         row = self.table.currentRow()

@@ -218,7 +218,7 @@ Signature: Jordan Doe""",
     assert ClaimManager(reopened).get(claim.claim_id).condition_name == "Cervical radiculopathy"
 
 
-def test_schema_11_migration_is_idempotent_and_preserves_project(tmp_path):
+def test_schema_12_migration_is_idempotent_and_preserves_project(tmp_path):
     item, paths = project(tmp_path)
     with sqlite3.connect(item.database_path) as connection:
         connection.execute("UPDATE schema_metadata SET value='10' WHERE key='schema_version'")
@@ -229,5 +229,5 @@ def test_schema_11_migration_is_idempotent_and_preserves_project(tmp_path):
             "SELECT value FROM schema_metadata WHERE key='schema_version'"
         ).fetchone()[0])
         tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-    assert version == SCHEMA_VERSION == 11
+    assert version == SCHEMA_VERSION == 12
     assert {"ocr_pages", "document_classifications", "imported_statements"} <= tables
