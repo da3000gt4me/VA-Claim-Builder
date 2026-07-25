@@ -114,3 +114,6 @@ class TimelinePage(QWidget):
   if len(rows)!=2:QMessageBox.information(self,"Merge candidates","Select exactly two candidates; the first is merged into the second.");return
   self.extractor.merge(str(self.candidates.item(rows[0].row(),0).data(Qt.ItemDataRole.UserRole)),str(self.candidates.item(rows[1].row(),0).data(Qt.ItemDataRole.UserRole)));self._refresh_candidates()
  def _save_candidates(self):self.extractor.save_accepted();self.refresh();self.tabs.setCurrentIndex(0)
+ def load_pending_values(self):
+  self._refresh_candidates();self.tabs.setCurrentIndex(2)
+  return {"accepted":0,"conflicts":0,"skipped":0}

@@ -26,14 +26,23 @@ def test_release_workflow_uploads_persistent_named_artifacts() -> None:
     text = workflow_text()
     assert text.count("actions/upload-artifact@v4") == 2
     assert "retention-days: 30" in text
-    assert "VA-Claim-Builder-4.2.0-RC6-macOS-arm64" in text
-    assert "VA-Claim-Builder-4.2.0-RC6-Windows-x64" in text
+    assert "VA-Claim-Builder-4.2.0-RC7-macOS-arm64" in text
+    assert "VA-Claim-Builder-4.2.0-RC7-Windows-x64" in text
     assert text.count("if-no-files-found: error") == 2
 
 
 def test_release_workflow_validates_required_outputs_and_smokes() -> None:
     text = workflow_text()
-    for required in ("SHA256SUMS.txt", "release-manifest.json", "build.log", "dependency-versions.json", "packaged-smoke-result.json"):
+    for required in (
+        "SHA256SUMS.txt",
+        "release-manifest.json",
+        "build.log",
+        "dependency-versions.json",
+        "packaged-smoke-result.json",
+        "packaged-startup-result.json",
+        "packaged-ui-result.json",
+        "packaged-population-result.json",
+    ):
         assert required in text
     assert text.count("scripts/smoke_macos_bundle.py") == 2
     assert "VAClaimBuilder.exe" in text

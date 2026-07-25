@@ -16,6 +16,7 @@ from core.settings import SettingsManager
 from core.timeline import TimelineManager
 
 from .extractor import EXTRACTION_VERSION, LocalExtraction, LocalMedicalExtractor
+from .field_values import ClaimFieldValueManager
 from .manager import IntakeManager
 
 
@@ -54,6 +55,7 @@ class AutomatedIntakeOrchestrator:
         self.evidence = EvidenceManager(project)
         self.timeline = TimelineManager(project)
         self.intake = IntakeManager(project)
+        self.field_values = ClaimFieldValueManager(project)
         self.extractor = LocalMedicalExtractor()
         self.app_settings = {**SettingsManager.APP_DEFAULTS, **(app_settings or {})}
 
@@ -386,6 +388,7 @@ class AutomatedIntakeOrchestrator:
         )
 
     def _create_claim_drafts(self, document_id, extraction, matches, evidence_ids):
+        all_claim_ids = {claim_id for claim_ids in matches.values() for claim_id in claim_ids}
         for diagnosis, claim_ids in matches.items():
             for claim_id in claim_ids:
                 details = [
@@ -400,6 +403,11 @@ class AutomatedIntakeOrchestrator:
                 if dates: detail_text += f"; documented {', '.join(dict.fromkeys(dates))}"
                 if providers: detail_text += f"; provider(s): {', '.join(dict.fromkeys(providers))}"
                 self.intake.add_claim_draft(claim_id, "current_diagnosis", detail_text, evidence_ids, EXTRACTION_VERSION)
+                self.field_values.add_pending(
+                    claim_id, "current_diagnosis", detail_text, document_id=document_id,
+                    evidence_ids=evidence_ids, source_page=self._page_for(diagnosis, extraction),
+                    confidence=.86,
+                )
                 self.intake.add_suggestion(
                     "claim_field", document_id, f"Current diagnosis: {diagnosis}",
                     {
@@ -410,11 +418,79 @@ class AutomatedIntakeOrchestrator:
                     .86, EXTRACTION_VERSION, claim_id,
                 )
                 if extraction.symptoms:
-                    self.intake.add_claim_draft(claim_id, "symptoms", "; ".join(extraction.symptoms), evidence_ids, EXTRACTION_VERSION)
+                    symptoms = "; ".join(extraction.symptoms)
+                    self.intake.add_claim_draft(claim_id, "symptoms", symptoms, evidence_ids, EXTRACTION_VERSION)
+                    self.field_values.add_pending(
+                        claim_id, "symptoms", symptoms, document_id=document_id,
+                        evidence_ids=evidence_ids, confidence=.76,
+                    )
                 summary = f"Records document {diagnosis}."
                 if extraction.dates: summary += f" Documented dates include {', '.join(extraction.dates[:5])}."
                 if extraction.functional_impacts: summary += " Reported functional impact: " + "; ".join(extraction.functional_impacts[:3])
                 self.intake.add_claim_draft(claim_id, "description", summary, evidence_ids, EXTRACTION_VERSION)
+                self.field_values.add_pending(
+                    claim_id, "description", summary, document_id=document_id,
+                    evidence_ids=evidence_ids, confidence=.74,
+                )
+
+        shared_fields = {
+            "diagnosis_codes": [
+                item.get("code", "") for item in extraction.diagnosis_details if item.get("code")
+            ],
+            "diagnosis_dates": [
+                item.get("date", "") for item in extraction.diagnosis_details if item.get("date")
+            ],
+            "providers": extraction.providers,
+            "facilities": extraction.facilities,
+            "specialty": extraction.specialties,
+            "treatment_history": extraction.medications + extraction.procedures,
+            "medications": extraction.medications,
+            "imaging": extraction.imaging,
+            "laboratory_testing": extraction.laboratory_testing,
+            "procedures": extraction.procedures,
+            "onset": extraction.onset_statements,
+            "chronicity": extraction.chronicity_statements,
+            "continuity": extraction.chronicity_statements,
+            "functional_impact": extraction.functional_impacts,
+            "occupational_impact": extraction.occupational_impacts,
+            "aggravation": extraction.aggravation_statements,
+            "favorable_evidence": extraction.nexus_statements,
+            "contradictory_evidence": extraction.contradictory_statements,
+            "supporting_documents": [document_id],
+        }
+        for claim_id in all_claim_ids:
+            for field_name, values in shared_fields.items():
+                text = "; ".join(dict.fromkeys(str(value).strip() for value in values if str(value).strip()))
+                self.field_values.add_pending(
+                    claim_id, field_name, text, document_id=document_id,
+                    evidence_ids=evidence_ids, confidence=.72,
+                )
+
+        for suggestion in extraction.claim_suggestions:
+            tokens = self._tokens(str(suggestion.get("condition") or ""))
+            claim_id = next(
+                (
+                    claim.claim_id for claim in self.claims.list_claims()
+                    if tokens and tokens & self._tokens(claim.condition_name)
+                ),
+                None,
+            )
+            if not claim_id:
+                continue
+            for field_name, key, confidence in (
+                ("secondary_to", "secondary_to", .88),
+                ("description", "description", .82),
+                ("service_event", "service_event", .82),
+                ("secondary_service_connection", "theory", .76),
+            ):
+                self.field_values.add_pending(
+                    claim_id, field_name, str(suggestion.get(key) or ""),
+                    document_id=document_id,
+                    source_page=int(suggestion.get("source_page") or 1),
+                    evidence_ids=evidence_ids,
+                    confidence=confidence,
+                    extraction_method=str(suggestion.get("extraction_method") or "local-rules"),
+                )
 
     @staticmethod
     def _tokens(value):

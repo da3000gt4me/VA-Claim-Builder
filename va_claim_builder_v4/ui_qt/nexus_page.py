@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (QComboBox,QFileDialog,QFormLayout,QHBoxLayout,QLa
 from core.claims import ClaimManager
 from core.documents import DocumentManager
 from core.evidence import EvidenceManager
+from core.intake import ClaimFieldValueManager
 from core.nexus import NEXUS_STATUSES,NEXUS_THEORIES,NexusGenerationService,NexusLetterManager
 from core.projects import AppPaths
 from core.settings import SettingsManager
@@ -14,7 +15,7 @@ from workers import NexusGenerationWorker
 SECTIONS=(("records_reviewed","Records Reviewed"),("current_diagnosis","Current Diagnosis"),("service_history","Service History"),("medical_history","Medical History"),("in_service_event","In-Service Event / Exposure / Aggravation"),("nexus_opinion","Nexus Opinion (advisory draft)"),("medical_rationale","Medical Rationale"),("favorable_evidence","Favorable Evidence"),("unfavorable_evidence","Unfavorable Evidence"),("probability_language","Provider-reviewed Probability Language"),("limitations","Limitations / Caveats"),("signature_block","Signature Block"),("user_facts","User-entered Facts"),("missing_facts","Missing / Unsupported Facts"))
 class NexusPage(QWidget):
  def __init__(self,project,parent=None):
-  super().__init__(parent);self.project=project;self.manager=NexusLetterManager(project);self.claims=ClaimManager(project);self.evidence=EvidenceManager(project);self.timeline=TimelineManager(project);self.documents=DocumentManager(project);self.current_id=None;self.thread=None;self.worker=None
+  super().__init__(parent);self.project=project;self.manager=NexusLetterManager(project);self.claims=ClaimManager(project);self.evidence=EvidenceManager(project);self.timeline=TimelineManager(project);self.documents=DocumentManager(project);self.field_values=ClaimFieldValueManager(project);self.current_id=None;self.thread=None;self.worker=None
   heading=QLabel("Nexus Letters");heading.setStyleSheet("font-size:22px;font-weight:600;");notice=QLabel("AI output is advisory—not a medical or legal determination—and is never a signed opinion. Every draft requires review and signature by a qualified medical professional.");notice.setWordWrap(True)
   self.search=QLineEdit();self.search.setPlaceholderText("Search letters…");self.claim_filter=QComboBox();self.status_filter=QComboBox();self.status_filter.addItem("All statuses","");[self.status_filter.addItem(x.title(),x) for x in NEXUS_STATUSES];self.theory_filter=QComboBox();self.theory_filter.addItem("All theories","");[self.theory_filter.addItem(self._label(x),x) for x in NEXUS_THEORIES]
   for w in (self.search,):w.textChanged.connect(self.refresh)
@@ -37,7 +38,8 @@ class NexusPage(QWidget):
   source_tab=QWidget();sl=QVBoxLayout(source_tab);sl.addWidget(QLabel("Supporting Evidence | Confirmed Timeline Events | Documents (check sources; links are traceable)"));sl.addWidget(sources);sl.addWidget(QLabel("Literature references (AI may suggest search terms, but references must be manually entered and verified)"));sl.addLayout(litrow);sl.addWidget(self.literature);sl.addLayout(genrow);sl.addWidget(self.generation_state)
   self.revisions=QTableWidget(0,3);self.revisions.setHorizontalHeaderLabels(["Version","Created","Source"]);self.revisions.itemSelectionChanged.connect(self._compare);self.compare=QTextEdit();self.compare.setReadOnly(True);rev=QWidget();rl=QVBoxLayout(rev);rl.addWidget(QLabel("Select one or two revisions to inspect and compare."));rl.addWidget(self.revisions);rl.addWidget(self.compare)
   self.tabs=QTabWidget();self.tabs.addTab(draft,"Draft Editor");self.tabs.addTab(source_tab,"Sources & AI Generation");self.tabs.addTab(rev,"Revision History")
-  lay=QVBoxLayout(self);lay.addWidget(heading);lay.addWidget(notice);lay.addWidget(self.tabs);self._options();self.refresh()
+  self.pending_context=QLabel("Extracted data available: select a claim to review source-supported fields.");self.load_pending=QPushButton("Load Pending Claim Data");self.load_pending.clicked.connect(self.load_pending_values);context=QHBoxLayout();context.addWidget(self.pending_context);context.addWidget(self.load_pending);context.addStretch()
+  lay=QVBoxLayout(self);lay.addWidget(heading);lay.addWidget(notice);lay.addLayout(context);lay.addWidget(self.tabs);self._options();self.refresh()
  def _options(self):
   self.claim.clear();self.claim_filter.clear();self.claim_filter.addItem("All claims","")
   for c in self.claims.list_claims():self.claim.addItem(c.condition_name,c.claim_id);self.claim_filter.addItem(c.condition_name,c.claim_id)
@@ -73,6 +75,24 @@ class NexusPage(QWidget):
   for k,w in self.sections.items():v=x.content.get(k,[] if k=="missing_facts" else "");w.setPlainText("\n".join(v) if isinstance(v,list) else str(v))
   for i in range(self.theories.count()):self.theories.item(i).setCheckState(Qt.CheckState.Checked if self.theories.item(i).data(Qt.ItemDataRole.UserRole) in x.theories else Qt.CheckState.Unchecked)
   self._check_sources(x.evidence_ids,x.timeline_event_ids,x.document_ids);self._load_versions();self._load_literature()
+  self._update_pending_context()
+ def _update_pending_context(self):
+  claim_id=self.claim.currentData()
+  count=len(self.field_values.pending(str(claim_id))) if claim_id else 0
+  self.pending_context.setText(f"Extracted data available: {count} claim field(s). Accepted values retain source provenance.")
+  self.load_pending.setEnabled(bool(claim_id and count))
+ def load_pending_values(self):
+  claim_id=self.claim.currentData()
+  if not claim_id:return {"accepted":0,"conflicts":0,"skipped":0}
+  result=self.field_values.accept_non_conflicting(str(claim_id))
+  mapping={"current_diagnosis":"current_diagnosis","service_event":"in_service_event","description":"medical_history","chronicity":"service_history","continuity":"service_history","favorable_evidence":"favorable_evidence","contradictory_evidence":"unfavorable_evidence"}
+  for source,target in mapping.items():
+   value=self.field_values.best(str(claim_id),source)
+   if value and value.value_state in {"accepted","confirmed"} and not self.sections[target].toPlainText().strip():self.sections[target].setPlainText(value.value_text)
+  docs=self.field_values.list(claim_id=str(claim_id),field_name="supporting_documents")
+  document_ids={row.source_document_id for row in docs if row.source_document_id}
+  for i in range(self.document_sources.count()):self.document_sources.item(i).setCheckState(Qt.CheckState.Checked if self.document_sources.item(i).data(Qt.ItemDataRole.UserRole) in document_ids else self.document_sources.item(i).checkState())
+  self._update_pending_context();self.tabs.setCurrentIndex(0);return result
  def _check_sources(self,e,t,d):
   for w,values in ((self.evidence_sources,e),(self.timeline_sources,t),(self.document_sources,d)):
    for i in range(w.count()):w.item(i).setCheckState(Qt.CheckState.Checked if w.item(i).data(Qt.ItemDataRole.UserRole) in values else Qt.CheckState.Unchecked)

@@ -14,7 +14,7 @@ from typing import Any
 from .paths import AppPaths, resolve_app_paths
 
 PROJECT_FOLDERS = ("uploads", "ocr", "ai", "evidence", "timeline", "reports", "cache", "logs", "temp")
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 
 EVIDENCE_SCHEMA = """
@@ -345,6 +345,8 @@ class ProjectManager:
     @staticmethod
     def _migrate_database(path: Path) -> None:
         """Apply project migrations safely; every statement is idempotent."""
+        from core.intake.field_values import CLAIM_FIELD_VALUE_SCHEMA
+
         with sqlite3.connect(path) as connection:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.executescript(EVIDENCE_SCHEMA)
@@ -361,6 +363,7 @@ class ProjectManager:
             connection.executescript(RATING_STRATEGY_SCHEMA)
             connection.executescript(OPTIMIZER_SCHEMA)
             connection.executescript(SUBMISSION_SCHEMA)
+            connection.executescript(CLAIM_FIELD_VALUE_SCHEMA)
             connection.executescript(
                 """
                 CREATE INDEX IF NOT EXISTS idx_evidence_updated ON evidence(updated_at DESC, evidence_id);

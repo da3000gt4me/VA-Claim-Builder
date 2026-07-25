@@ -1,5 +1,16 @@
 
-# VA Claim Builder Version 4.2.0 RC6
+# VA Claim Builder Version 4.2.0 RC7
+
+RC7 replaces the overflowing top workspace tabs with grouped, resizable
+left-side navigation and a contextual workflow task bar. The main window is
+freely resizable, remembers valid geometry and maximized state, and includes
+**View > Reset Window Layout**.
+
+Imported structured facts now appear directly in claim forms as source-linked
+pending values. Use **Load Pending Data Into Current Form** to review and accept
+non-conflicting values. Confirmed user values have priority and are never
+silently replaced. Accepted changes persist across reopen and mark Rating
+Strategy, Claim Optimizer, and Submission Builder results stale.
 
 RC6 corrects installed-app OCR and structured extraction defects. Text is
 evaluated page by page, scans use local OCR, and raw/normalized/corrected text
@@ -22,7 +33,7 @@ RC2 is packaged and smoke-tested on Apple Silicon macOS. It remains Release Cand
 
 Source execution requires Python 3.11 or 3.12. The verified macOS artifact is an ad hoc signed arm64 `.app`, not universal2 or notarized. After verifying its SHA-256 checksum, Gatekeeper may require Control-click > **Open**. User data is stored under `~/Library/Application Support/VA Claim Builder`. Windows and Linux builders remain configured but unverified.
 
-See [User Guide](docs/USER_GUIDE.md), [Installation](docs/INSTALLATION.md), [Privacy](docs/PRIVACY_DATA_HANDLING.md), and [RC2 Release Notes](docs/RELEASE_NOTES_4.2.0_RC2.md).
+See the [UI Guide](docs/UI_GUIDE.md), [Automated Processing Guide](docs/AUTOMATED_PROCESSING_GUIDE.md), [User Guide](docs/USER_GUIDE.md), [Installation](docs/INSTALLATION.md), [Privacy](docs/PRIVACY_DATA_HANDLING.md), and [RC7 Release Notes](docs/RELEASE_NOTES_4.2.0_RC7.md).
 
 ## Download persistent builds
 

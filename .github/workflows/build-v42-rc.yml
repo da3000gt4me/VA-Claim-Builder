@@ -12,10 +12,10 @@ on:
         description: Prerelease tag used only when publishing (for example v4.2.0-rc3)
         required: false
         type: string
-        default: v4.2.0-rc6
+        default: v4.2.0-rc7
   push:
     branches:
-      - feature-v4.2-rc6-ocr-structured-extraction
+      - feature-v4.2-rc7-ui-and-form-population
     tags:
       - "v4.2.0-rc*"
   pull_request:
@@ -46,8 +46,10 @@ jobs:
       - name: Verify clean Windows packaging dependencies
         working-directory: va_claim_builder_v4
         run: python scripts/verify_packaging_dependencies.py --output dependency-preflight.json
-      - name: Run RC6 tests
+      - name: Run RC7 tests
         working-directory: va_claim_builder_v4
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q
       - name: Build ad hoc signed macOS bundle
         id: build
@@ -57,33 +59,36 @@ jobs:
         working-directory: va_claim_builder_v4
         run: >-
           python scripts/smoke_macos_bundle.py
-          "dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64/VA Claim Builder.app"
+          "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/VA Claim Builder.app"
           --timeout 180
-          --output "dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64/packaged-smoke-result.json"
-          --extraction-output "dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64/extraction-smoke-result.json"
+          --output "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/packaged-smoke-result.json"
+          --startup-output "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/packaged-startup-result.json"
+          --ui-output "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/packaged-ui-result.json"
+          --population-output "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/packaged-population-result.json"
+          --extraction-output "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/extraction-smoke-result.json"
       - name: Record macOS OCR engine
         working-directory: va_claim_builder_v4
-        run: tesseract --version > "dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64/ocr-engine-report.txt" 2>&1
+        run: tesseract --version > "dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/ocr-engine-report.txt" 2>&1
       - name: Verify macOS outputs and checksums
         working-directory: va_claim_builder_v4
         shell: bash
         run: |
           set -euo pipefail
-          release="dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64"
+          release="dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64"
           test -d "$release/VA Claim Builder.app"
-          test -f "$release/VA Claim Builder-4.2.0-RC6-arm64.zip"
-          for file in SHA256SUMS.txt release-manifest.json build.log dependency-versions.json packaged-smoke-result.json extraction-smoke-result.json ocr-engine-report.txt; do test -f "$release/$file"; done
+          test -f "$release/VA Claim Builder-4.2.0-RC7-arm64.zip"
+          for file in SHA256SUMS.txt release-manifest.json build.log dependency-versions.json packaged-smoke-result.json packaged-startup-result.json packaged-ui-result.json packaged-population-result.json extraction-smoke-result.json ocr-engine-report.txt; do test -f "$release/$file"; done
           python scripts/finalize_release_artifacts.py "$release"
           (cd "$release" && shasum -a 256 -c SHA256SUMS.txt)
       - name: Write macOS workflow summary
         working-directory: va_claim_builder_v4
         shell: bash
         run: |
-          release="dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64"
+          release="dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64"
           build_seconds=$(python -c "import json; print(json.load(open('$release/release-manifest.json'))['build_seconds'])")
           smoke=$(python -c "import json; print('PASS' if json.load(open('$release/release-manifest.json'))['packaged_smoke_test']['passed'] else 'FAIL')")
           {
-            echo "## VA-Claim-Builder-4.2.0-RC6-macOS-arm64"
+            echo "## VA-Claim-Builder-4.2.0-RC7-macOS-arm64"
             echo '```text'
             find "$release" -maxdepth 1 -type f -exec stat -f '%N | %z bytes' {} \; | sort
             echo
@@ -95,8 +100,8 @@ jobs:
       - name: Upload persistent macOS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VA-Claim-Builder-4.2.0-RC6-macOS-arm64
-          path: va_claim_builder_v4/dist/release/VAClaimBuilder-4.2.0-RC6-macOS-arm64/
+          name: VA-Claim-Builder-4.2.0-RC7-macOS-arm64
+          path: va_claim_builder_v4/dist/release/VAClaimBuilder-4.2.0-RC7-macOS-arm64/
           if-no-files-found: error
           retention-days: 30
 
@@ -122,37 +127,45 @@ jobs:
       - name: Install runtime and packaging dependencies
         working-directory: va_claim_builder_v4
         run: python -m pip install -r requirements-packaging.txt
-      - name: Run RC6 tests
+      - name: Run RC7 tests
         working-directory: va_claim_builder_v4
-        run: python -m pytest -q
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: >-
+          python -m pytest -q
+          tests/test_v42_rc7_ui_population.py
+          tests/test_v42_rc3_release_ci.py
       - name: Build Windows portable application
         working-directory: va_claim_builder_v4
         run: >-
           python scripts/build_release.py windows --clean --skip-tests --diagnostic --timeout 900
-          --release-version 4.2.0rc6 --display-version "4.2.0 RC6"
+          --release-version 4.2.0rc7 --display-version "4.2.0 RC7"
       - name: Inventory frozen NumPy runtime
         working-directory: va_claim_builder_v4
         run: >-
           python scripts/inspect_packaged_numpy.py
-          "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/VAClaimBuilder"
-          --output "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/numpy-bundle-inventory.json"
+          "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/VAClaimBuilder"
+          --output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/numpy-bundle-inventory.json"
       - name: Run packaged Windows smoke test
         working-directory: va_claim_builder_v4
         run: >-
           python scripts/smoke_macos_bundle.py
-          "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/VAClaimBuilder"
+          "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/VAClaimBuilder"
           --timeout 180
-          --output "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/packaged-smoke-result.json"
-          --extraction-output "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/extraction-smoke-result.json"
+          --output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/packaged-smoke-result.json"
+          --startup-output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/packaged-startup-result.json"
+          --ui-output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/packaged-ui-result.json"
+          --population-output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/packaged-population-result.json"
+          --extraction-output "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/extraction-smoke-result.json"
       - name: Record Windows OCR engine
         working-directory: va_claim_builder_v4
         shell: pwsh
-        run: tesseract --version 2>&1 | Out-File "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/ocr-engine-report.txt"
+        run: tesseract --version 2>&1 | Out-File "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/ocr-engine-report.txt"
       - name: Build Windows installer and refresh release checksums
         working-directory: va_claim_builder_v4
         shell: pwsh
         run: |
-          $release = (Resolve-Path "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64").Path
+          $release = (Resolve-Path "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64").Path
           $source = Join-Path $release "VAClaimBuilder"
           $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           & $compiler "/DMySourceDir=$source" "/DMyOutputDir=$release" "packaging\windows\installer.iss"
@@ -162,13 +175,15 @@ jobs:
         working-directory: va_claim_builder_v4
         shell: pwsh
         run: |
-          $release = "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64"
+          $release = "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64"
           $required = @(
             "$release/VAClaimBuilder/VAClaimBuilder.exe",
-            "$release/VA Claim Builder-4.2.0-RC6-Windows-x64.zip",
-            "$release/VA_Claim_Builder_4.2.0_RC6_Windows_x64_Setup.exe",
+            "$release/VA Claim Builder-4.2.0-RC7-Windows-x64.zip",
+            "$release/VA_Claim_Builder_4.2.0_RC7_Windows_x64_Setup.exe",
             "$release/SHA256SUMS.txt", "$release/release-manifest.json", "$release/build.log",
             "$release/dependency-versions.json", "$release/packaged-smoke-result.json",
+            "$release/packaged-startup-result.json", "$release/packaged-ui-result.json",
+            "$release/packaged-population-result.json",
             "$release/extraction-smoke-result.json", "$release/ocr-engine-report.txt"
           )
           foreach ($path in $required) { if (-not (Test-Path $path)) { throw "Missing required output: $path" } }
@@ -181,8 +196,8 @@ jobs:
         working-directory: va_claim_builder_v4
         shell: pwsh
         run: |
-          $release = "dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64"
-          "## VA-Claim-Builder-4.2.0-RC6-Windows-x64" >> $env:GITHUB_STEP_SUMMARY
+          $release = "dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64"
+          "## VA-Claim-Builder-4.2.0-RC7-Windows-x64" >> $env:GITHUB_STEP_SUMMARY
           '```text' >> $env:GITHUB_STEP_SUMMARY
           Get-ChildItem $release -File | Sort-Object Name | ForEach-Object { "$($_.Name) | $($_.Length) bytes" } >> $env:GITHUB_STEP_SUMMARY
           "" >> $env:GITHUB_STEP_SUMMARY
@@ -194,8 +209,8 @@ jobs:
       - name: Upload persistent Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VA-Claim-Builder-4.2.0-RC6-Windows-x64
-          path: va_claim_builder_v4/dist/release/VAClaimBuilder-4.2.0-RC6-Windows-x64/
+          name: VA-Claim-Builder-4.2.0-RC7-Windows-x64
+          path: va_claim_builder_v4/dist/release/VAClaimBuilder-4.2.0-RC7-Windows-x64/
           if-no-files-found: error
           retention-days: 30
 
@@ -219,5 +234,5 @@ jobs:
         run: >-
           gh release create "$TAG_NAME" release-assets/*
           --repo "$GITHUB_REPOSITORY" --prerelease
-          --title "VA Claim Builder 4.2.0 RC6"
+          --title "VA Claim Builder 4.2.0 RC7"
           --notes "Release-candidate artifacts built and smoke-tested by GitHub Actions. Not a final production release."

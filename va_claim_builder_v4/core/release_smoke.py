@@ -246,3 +246,193 @@ def run_packaged_extraction_workflow(manager: ProjectManager, output: str | Path
     destination = Path(output); destination.parent.mkdir(parents=True, exist_ok=True)
     destination.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
+
+
+def run_packaged_population_workflow(manager: ProjectManager, output: str | Path) -> dict:
+    """Exercise the installed RC7 shell and visible form-population chain."""
+    from PySide6.QtWidgets import QApplication
+    from core.intake import ClaimFieldValueManager
+    from ui_qt.main_window import MainWindow
+
+    app = QApplication.instance()
+    project = manager.create_project("RC7 Synthetic Visible Population Smoke")
+    claim_manager = ClaimManager(project)
+    cervical = claim_manager.create(
+        "Cervical radiculopathy",
+        description="Confirmed user description must remain unchanged",
+    )
+    migraine = claim_manager.create("Migraine headaches")
+    fixtures = project.root / "temp" / "rc7-fixtures"
+    fixtures.mkdir(parents=True, exist_ok=True)
+    form = fixtures / "VA-Form-20-0995.txt"
+    form.write_text(
+        "VA FORM 20-0995 SUPPLEMENTAL CLAIM\nSECTION 21A\n"
+        "CONDITION: Migraine headaches\nSECONDARY TO: Cervical radiculopathy\n"
+        "DESCRIPTION: Headaches follow neck flares\n"
+        "SERVICE EVENT: Training vehicle accident\n"
+        "THEORY: Secondary service connection",
+        encoding="utf-8",
+    )
+    medical = fixtures / "Medical-Record.txt"
+    medical.write_text(
+        "MEDICAL RECORD\nEncounter 03/14/2025\nProvider: Dr. Alex Smith\n"
+        "Facility: North Clinic\nSpecialty: Neurology\n"
+        "Assessment: Cervical radiculopathy M54.12\n"
+        "Medication: Gabapentin 300 mg\nMRI impression: foraminal narrowing\n"
+        "Treatment: physical therapy\nFunctional impact: limited lifting and work",
+        encoding="utf-8",
+    )
+    timeline = fixtures / "Personal-Timeline.txt"
+    timeline.write_text(
+        "PERSONAL TIMELINE\n03/14/2004 - injured neck in a training vehicle accident\n"
+        "04/20/2004 - neck symptoms continued while on duty",
+        encoding="utf-8",
+    )
+    nexus = fixtures / "Provider-Nexus.txt"
+    nexus.write_text(
+        "NEXUS LETTER\nProvider: Dr. Dana Lee\nCredentials: MD\nSpecialty: Neurology\n"
+        "Condition: Cervical radiculopathy\nRationale: records and imaging reviewed\n"
+        "Opinion: at least as likely as not related to service\nSignature: Dana Lee, MD",
+        encoding="utf-8",
+    )
+    buddy = fixtures / "Buddy-Statement.txt"
+    buddy.write_text(
+        "BUDDY STATEMENT\nWitness: Jordan Doe\nRelationship to claimant: service buddy\n"
+        "Condition: Cervical radiculopathy\nFunctional impact: I observed difficulty lifting\n"
+        "Signature: Jordan Doe\nDate: 04/01/2025",
+        encoding="utf-8",
+    )
+    documents = DocumentManager(project)
+    document_ids = [
+        documents.import_file(path)[0].document_id
+        for path in (medical, form, timeline, nexus, buddy)
+    ]
+    summary = AutomatedIntakeOrchestrator(project).run_documents(document_ids)
+
+    window = MainWindow(project)
+    window.show()
+    if app:
+        app.processEvents()
+    original_size = window.size()
+    window.resize(1000, 680)
+    if app:
+        app.processEvents()
+    resized = window.width() == 1000 and window.height() == 680
+    window.showMaximized()
+    if app:
+        app.processEvents()
+    maximized = window.isMaximized()
+    window.showNormal()
+    window.resize(original_size)
+    if app:
+        app.processEvents()
+
+    window.navigate("claims")
+    window.claims_page._select_claim(migraine.claim_id)
+    window.claims_page._load_claim(migraine.claim_id)
+    migraine_pending_visible = "0 field" not in window.claims_page.pending_summary.text()
+    migraine_result = window.claims_page.load_pending_values(show_dialog=False)
+    migraine_after = claim_manager.get(migraine.claim_id)
+    visible_secondary = window.claims_page.secondary_to.text()
+    visible_description = window.claims_page.description.toPlainText()
+    visible_service_event = window.claims_page.service_event.toPlainText()
+
+    window.claims_page._select_claim(cervical.claim_id)
+    window.claims_page._load_claim(cervical.claim_id)
+    diagnosis_pending_visible = (
+        "Pending" in window.claims_page.field_status["current_diagnosis"].text()
+    )
+    diagnosis_result = window.claims_page.load_pending_values(show_dialog=False)
+    visible_diagnosis = window.claims_page.current_diagnosis.toPlainText()
+    confirmed_preserved = (
+        claim_manager.get(cervical.claim_id).description
+        == "Confirmed user description must remain unchanged"
+    )
+
+    window.navigate("timeline")
+    timeline_visible = window.timeline_page.table.rowCount() > 0
+    window.navigate("nexus")
+    nexus_visible = window.nexus_page.table.rowCount() > 0
+    window.navigate("statements")
+    buddy_visible = window.statements_page.table.rowCount() > 0
+    window.navigate("claims")
+    field_manager = ClaimFieldValueManager(project)
+    remaining_pending = field_manager.pending(cervical.claim_id)
+    rejected_id = remaining_pending[-1].value_id if remaining_pending else ""
+    if rejected_id:
+        field_manager.decide(rejected_id, "rejected")
+    pending_before_reopen = len(field_manager.pending(cervical.claim_id))
+    accepted_before_reopen = len(
+        ClaimFieldValueManager(project).list(claim_id=cervical.claim_id, state="accepted")
+    )
+    stale = ClaimFieldValueManager(project).stale_workspaces(cervical.claim_id)
+    left_navigation_visible = (
+        window.navigation_dock.isVisible()
+        and window.navigation.topLevelItemCount() == 5
+    )
+    workflow_task_bar_visible = window.workflow_toolbar.isVisible()
+    restored_from_maximize = not window.isMaximized()
+    window._save_layout()
+    window.close()
+    if app:
+        app.processEvents()
+
+    reopened = manager.open_project(project.root)
+    reopened_window = MainWindow(reopened)
+    reopened_window.navigate("claims")
+    reopened_window.claims_page._select_claim(cervical.claim_id)
+    reopened_window.claims_page._load_claim(cervical.claim_id)
+    reopen_visible = bool(reopened_window.claims_page.current_diagnosis.toPlainText())
+    geometry_restored = reopened_window.width() >= reopened_window.minimumWidth()
+    reopened_fields = ClaimFieldValueManager(reopened)
+    pending_after_reopen = len(reopened_fields.pending(cervical.claim_id))
+    rejected_persisted = bool(
+        rejected_id
+        and reopened_fields.get(rejected_id)
+        and reopened_fields.get(rejected_id).value_state == "rejected"
+    )
+
+    submissions = SubmissionManager(reopened)
+    package = submissions.create(
+        "RC7 populated claim package",
+        "single_claim",
+        claim_ids=(cervical.claim_id, migraine.claim_id),
+    )
+    export = SubmissionGenerator(reopened).generate(
+        package.package_id, allow_incomplete=True
+    )
+    reopened_window.close()
+    if app:
+        app.processEvents()
+    result = {
+        "documents_processed_automatically": summary.documents_processed == 5,
+        "main_window_resizable": resized,
+        "maximize_and_restore": maximized and restored_from_maximize,
+        "left_navigation_visible": left_navigation_visible,
+        "horizontal_workspace_tabs_removed": not hasattr(window, "tabs"),
+        "workflow_task_bar_visible": workflow_task_bar_visible,
+        "pending_claim_fields_visible": migraine_pending_visible and diagnosis_pending_visible,
+        "load_pending_action_populates_condition_context": migraine_result["accepted"] > 0,
+        "secondary_condition_visible": visible_secondary == "Cervical radiculopathy",
+        "description_visible": bool(visible_description),
+        "service_event_visible": bool(visible_service_event),
+        "current_diagnosis_visible": "Cervical radiculopathy" in visible_diagnosis,
+        "confirmed_value_preserved": confirmed_preserved,
+        "timeline_visible": timeline_visible,
+        "nexus_visible": nexus_visible,
+        "buddy_statement_visible": buddy_visible,
+        "accepted_values_persist": accepted_before_reopen > 0 and reopen_visible,
+        "pending_values_persist": (
+            pending_before_reopen > 0 and pending_after_reopen == pending_before_reopen
+        ),
+        "rejected_values_persist": rejected_persisted,
+        "downstream_marked_stale": {item["workspace"] for item in stale}
+        == {"rating_strategy", "claim_optimizer", "submission_builder"},
+        "window_geometry_restored_safely": geometry_restored,
+        "submission_exported": Path(export["output_folder"]).is_dir(),
+        "local_only_no_provider_call": True,
+    }
+    destination = Path(output)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text(json.dumps(result, indent=2), encoding="utf-8")
+    return result

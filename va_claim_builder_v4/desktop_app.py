@@ -102,18 +102,52 @@ def main() -> int:
         except Exception:
             logging.exception("packaged_extraction_smoke_failed")
             return 2
+    population_smoke_output = os.environ.get("VCB_PACKAGED_POPULATION_SMOKE_OUTPUT")
+    if population_smoke_output:
+        from core.release_smoke import run_packaged_population_workflow
+        try:
+            result = run_packaged_population_workflow(manager, population_smoke_output)
+            logging.info("packaged_population_smoke_complete checks=%s", len(result))
+            return 0 if all(result.values()) else 2
+        except Exception:
+            logging.exception("packaged_population_smoke_failed")
+            return 2
     ui_smoke_marker = os.environ.get("VCB_PACKAGED_UI_SMOKE_MARKER")
     if ui_smoke_marker:
-        project = manager.create_project("RC6 UI Smoke")
+        project = manager.create_project("RC7 UI Smoke")
         window = MainWindow(project)
         window.show()
 
         def complete_ui_smoke() -> None:
+            original = (window.width(), window.height())
+            window.resize(1000, 680)
+            app.processEvents()
+            resized = (window.width(), window.height()) == (1000, 680)
+            window.showMaximized()
+            app.processEvents()
+            maximized = window.isMaximized()
+            window.showNormal()
+            app.processEvents()
+            restored = not window.isMaximized()
+            window._save_layout()
             marker = {
                 "window_visible": window.isVisible(),
                 "window_title": window.windowTitle(),
-                "tab_count": window.tabs.count(),
-                "tab_names": [window.tabs.tabText(index) for index in range(window.tabs.count())],
+                "resizable": resized,
+                "maximize_and_restore": maximized and restored,
+                "original_size": original,
+                "resized_size": [window.width(), window.height()],
+                "horizontal_workspace_tabs_removed": not hasattr(window, "tabs"),
+                "left_navigation_visible": window.navigation_dock.isVisible(),
+                "navigation_groups": [
+                    window.navigation.topLevelItem(index).text(0)
+                    for index in range(window.navigation.topLevelItemCount())
+                ],
+                "workspace_names": window.workspace_names,
+                "workflow_actions": [
+                    action.text() for action in window.workflow_actions.values()
+                ],
+                "pending_badge_visible": window.pending_badge.isVisible(),
                 "log_path": str(manager.paths.logs / "va_claim_builder.log"),
             }
             from pathlib import Path

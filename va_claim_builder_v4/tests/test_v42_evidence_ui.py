@@ -32,8 +32,10 @@ def test_evidence_workspace_is_integrated_into_main_window(tmp_path: Path, monke
     project = ProjectManager(AppPaths(root=root).ensure()).create_project("UI Evidence")
     window = MainWindow(project)
 
-    labels = [window.tabs.tabText(index) for index in range(window.tabs.count())]
-    assert labels == ["Documents", "Automation Review", "OCR & Text", "Claims", "Evidence", "Medical Timeline", "Nexus Letters", "Buddy / Witness", "DBQ Assistant", "Rating Strategy", "Claim Optimizer", "Submission Builder", "Settings"]
+    assert "evidence" in window.workspace_names
+    assert window.navigation_items["evidence"].text(0) == "Evidence"
+    window.navigate("evidence")
+    assert window.stack.currentWidget() is window.evidence_page
     assert window.evidence_page.table.rowCount() == 0
     assert window.evidence_page.empty_message.text() == "No evidence has been added to this project yet."
     window.close()
